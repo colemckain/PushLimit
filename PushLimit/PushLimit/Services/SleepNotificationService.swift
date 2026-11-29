@@ -46,6 +46,7 @@ final class SleepNotificationService {
         center.removePendingNotificationRequests(withIdentifiers: [bedtimeId, wakeId])
     }
 
+    #if DEBUG
     func testBedtimeNotification(streak: Int = 0) {
         scheduleImmediateTest(
             id: "test_sleep_bedtime_\(UUID().uuidString)",
@@ -59,6 +60,7 @@ final class SleepNotificationService {
             content: PushLimitNotificationCopy.wake(streak: streak)
         )
     }
+    #endif
 
     private func scheduleDaily(
         id: String,
@@ -85,6 +87,7 @@ final class SleepNotificationService {
         }
     }
 
+    #if DEBUG
     private func scheduleImmediateTest(id: String, content: (title: String, body: String)) {
         let notificationContent = UNMutableNotificationContent()
         notificationContent.title = content.title
@@ -102,4 +105,5 @@ final class SleepNotificationService {
             }
         }
     }
+    #endif
 }

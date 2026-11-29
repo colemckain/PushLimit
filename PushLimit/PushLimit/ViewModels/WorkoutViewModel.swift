@@ -440,6 +440,7 @@ class WorkoutViewModel: ObservableObject {
         DebugLog.log("💬 Updated feedback tone: \(tone.rawValue)")
     }
 
+    #if DEBUG
     // MARK: - Testing / Cheat Actions
 
     func devAddLevel() {
@@ -503,6 +504,7 @@ class WorkoutViewModel: ObservableObject {
         guard let start = calendar.date(byAdding: .day, value: -max(0, days), to: Date()) else { return false }
         return date >= start
     }
+    #endif
     
     func clearAllData() {
         workouts = []
