@@ -22,6 +22,10 @@ class WorkoutViewModel: ObservableObject {
     @Published var userProfile: UserProfile = UserProfile()
     @Published var fitnessAssessment: FitnessAssessment?
     @Published var currentWorkoutPlan: WorkoutPlan?
+    /// Latest weekly plan decision, shown on Home until the user dismisses it.
+    @Published var planProgressionNotice: PlanProgressionNotice?
+    /// Last closed week's reps, kept until the next progression check judges them.
+    private var closedWeekSnapshot: ClosedWeekSnapshot?
     
     // MARK: - Level Up Achievement
     @Published var showLevelUpAchievement = false
@@ -41,6 +45,8 @@ class WorkoutViewModel: ObservableObject {
     private let themeColorKey = "themeColor"
     private let feedbackToneKey = FeedbackTone.userDefaultsKey
     private let sessionDraftsKey = "workoutSessionDrafts"
+    private let planProgressionNoticeKey = "planProgressionNotice"
+    private let closedWeekSnapshotKey = "closedWeekSnapshot"
 
     /// In-progress sessions that can be continued later today (keyed by exercise id).
     @Published private(set) var sessionDrafts: [String: WorkoutSessionDraft] = [:]
@@ -85,7 +91,7 @@ class WorkoutViewModel: ObservableObject {
     
     init() {
         loadData()
-        checkAndResetWeeklyProgress()
+        // Week close and progression run from the app scene once cloud sync is attached.
         // Debug: Print loaded userName
         DebugLog.log("🔍 WorkoutViewModel init - Loaded userName: '\(userName)'")
     }
@@ -291,6 +297,13 @@ class WorkoutViewModel: ObservableObject {
                 }
             }
             
+            if let noticeData = UserDefaults.standard.data(forKey: planProgressionNoticeKey) {
+                planProgressionNotice = try? JSONDecoder().decode(PlanProgressionNotice.self, from: noticeData)
+            }
+            if let snapshotData = UserDefaults.standard.data(forKey: closedWeekSnapshotKey) {
+                closedWeekSnapshot = try? JSONDecoder().decode(ClosedWeekSnapshot.self, from: snapshotData)
+            }
+
             DebugLog.log("📱 Data loaded successfully")
         } catch {
             DebugLog.log("❌ Error loading data: \(error)")
@@ -482,7 +495,12 @@ class WorkoutViewModel: ObservableObject {
     func devShiftWeeklyProgress(days: Int) {
         let calendar = Calendar.current
         weeklyProgress.weekStartDate = calendar.date(byAdding: .day, value: days, to: weeklyProgress.weekStartDate) ?? weeklyProgress.weekStartDate
+        if var plan = currentWorkoutPlan {
+            plan.lastProgressionCheckDate = calendar.date(byAdding: .day, value: days, to: plan.lastProgressionCheckDate) ?? plan.lastProgressionCheckDate
+            currentWorkoutPlan = plan
+        }
         saveData()
+        refreshWeeklyPlan()
         DebugLog.log("🧪 Dev shifted weekly progress by \(days) days")
     }
 
@@ -525,6 +543,10 @@ class WorkoutViewModel: ObservableObject {
         currentWorkoutPlan = nil
         showLevelUpAchievement = false
         levelUpInfo = nil
+        planProgressionNotice = nil
+        closedWeekSnapshot = nil
+        UserDefaults.standard.removeObject(forKey: planProgressionNoticeKey)
+        UserDefaults.standard.removeObject(forKey: closedWeekSnapshotKey)
         
         // Clear from Keychain + preferences
         SecureUserDataStore.removeAll(forKeys: Self.secureDataKeys)
@@ -552,18 +574,27 @@ class WorkoutViewModel: ObservableObject {
     
     // MARK: - Weekly Progress Management
     private func checkAndResetWeeklyProgress() {
-        let calendar = Calendar.current
-        let today = Date()
-        
-        // Get the start of the current week (Monday)
-        let weekStart = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? today
-        
-        // If the stored week start date is different from current week start, reset progress
-        if !calendar.isDate(weeklyProgress.weekStartDate, inSameDayAs: weekStart) {
-            weeklyProgress = WeeklyProgress(weekStartDate: weekStart)
-            saveData()
-            DebugLog.log("🔄 Weekly progress reset for new week starting \(weekStart)")
-        }
+        archiveClosedWeekIfNeeded()
+        resetWeeklyProgressIfNeeded()
+    }
+
+    /// Keep the closing week's reps before the counter is zeroed.
+    private func archiveClosedWeekIfNeeded(now: Date = Date(), calendar: Calendar = .current) {
+        let currentStart = PlanWeekClock.weekStart(for: now, calendar: calendar)
+        guard !calendar.isDate(weeklyProgress.weekStartDate, inSameDayAs: currentStart) else { return }
+        let goals = currentWorkoutPlan?.weeklyGoals ?? weeklyGoals
+        closedWeekSnapshot = ClosedWeekSnapshot(progress: weeklyProgress, goals: goals)
+        persistClosedWeekSnapshot()
+        let percent = Int(((closedWeekSnapshot?.completionRate ?? 0) * 100).rounded())
+        DebugLog.log("📦 Archived closed week starting \(weeklyProgress.weekStartDate) at \(percent)%")
+    }
+
+    private func resetWeeklyProgressIfNeeded(now: Date = Date(), calendar: Calendar = .current) {
+        let weekStart = PlanWeekClock.weekStart(for: now, calendar: calendar)
+        guard !calendar.isDate(weeklyProgress.weekStartDate, inSameDayAs: weekStart) else { return }
+        weeklyProgress = WeeklyProgress(weekStartDate: weekStart)
+        saveData()
+        DebugLog.log("🔄 Weekly progress reset for new week starting \(weekStart)")
     }
     
     func updateWeeklyProgress(for exercise: String, reps: Int) {
@@ -1043,127 +1074,126 @@ class WorkoutViewModel: ObservableObject {
         DebugLog.log("📋 Saved workout plan: \(plan.name)")
     }
     
-    // Get today's workout recommendation
+    // Get today's workout recommendation. Plan changes run from `refreshWeeklyPlan()`,
+    // not from this getter, so a view body can read today's plan without mutating it.
     func getTodaysRecommendation() -> WorkoutPlan.DailyRecommendation? {
-        // Check for progression before returning today's recommendation
-        checkAndApplyProgression()
         return currentWorkoutPlan?.getTodaysRecommendation()
+    }
+
+    func dismissPlanProgressionNotice() {
+        planProgressionNotice = nil
+        UserDefaults.standard.removeObject(forKey: planProgressionNoticeKey)
+    }
+
+    /// Close a finished week, apply a due progression check, then start the new week's counter.
+    func refreshWeeklyPlan(now: Date = Date(), calendar: Calendar = .current) {
+        archiveClosedWeekIfNeeded(now: now, calendar: calendar)
+        checkAndApplyProgression(now: now, calendar: calendar)
+        resetWeeklyProgressIfNeeded(now: now, calendar: calendar)
     }
     
     // MARK: - Automatic Progression System
-    
-    /// Check if it's time to progress to the next week and apply changes
-    func checkAndApplyProgression() {
+
+    /// Check if it's time to progress to the next week and apply changes.
+    private func checkAndApplyProgression(now: Date = Date(), calendar: Calendar = .current) {
         guard let plan = currentWorkoutPlan else { return }
-        
-        let calendar = Calendar.current
-        let today = Date()
-        
-        // Check if a week has passed since last progression check
-        let daysSinceLastCheck = calendar.dateComponents([.day], from: plan.lastProgressionCheckDate, to: today).day ?? 0
-        
-        // Only check progression once per week (at least 7 days)
+
+        let daysSinceLastCheck = calendar.dateComponents([.day], from: plan.lastProgressionCheckDate, to: now).day ?? 0
         guard daysSinceLastCheck >= 7 else {
             DebugLog.log("⏰ Progression check: Only \(daysSinceLastCheck) days since last check, waiting...")
             return
         }
-        
-        DebugLog.log("📊 Running weekly progression check...")
-        
-        // Calculate weekly completion rate
-        let completionRate = calculateWeeklyCompletionRate()
-        DebugLog.log("📈 Weekly completion rate: \(Int(completionRate * 100))%")
-        
-        // Determine progression action based on performance
-        let (shouldProgress, goalMultiplier) = determineProgressionAction(completionRate: completionRate, currentWeek: plan.currentWeek)
-        
-        if shouldProgress {
-            // Progress to next week
-            let newWeek = plan.currentWeek + 1
-            DebugLog.log("🎯 Progressing to Week \(newWeek) with goal multiplier \(goalMultiplier)")
-            
-            let updatedPlan = WorkoutPlanGenerator.regeneratePlanWithProgression(
-                currentPlan: plan,
-                profile: userProfile,
-                assessment: fitnessAssessment,
-                newWeek: newWeek,
-                weeklyGoalMultiplier: goalMultiplier
-            )
-            
-            saveWorkoutPlan(updatedPlan)
-            
-            // Show progression message
-            if goalMultiplier > 1.0 {
-                DebugLog.log("🎉 Great work! Increasing goals by \(Int((goalMultiplier - 1.0) * 100))% and moving to \(updatedPlan.progressionPhase)")
-            } else {
-                DebugLog.log("✅ Moving to \(updatedPlan.progressionPhase)")
-            }
-        } else if goalMultiplier < 1.0 {
-            // Reduce difficulty (maintain same week but lower goals)
-            DebugLog.log("🔧 Adjusting goals to \(Int(goalMultiplier * 100))% for better sustainability")
-            
-            let updatedPlan = WorkoutPlanGenerator.regeneratePlanWithProgression(
-                currentPlan: plan,
-                profile: userProfile,
-                assessment: fitnessAssessment,
-                newWeek: plan.currentWeek,
-                weeklyGoalMultiplier: goalMultiplier
-            )
-            
-            saveWorkoutPlan(updatedPlan)
+
+        let completionRate: Double
+        let judgedWeekStart: Date
+        if let snapshot = closedWeekSnapshot {
+            completionRate = snapshot.completionRate
+            judgedWeekStart = snapshot.weekStart
+            closedWeekSnapshot = nil
+            persistClosedWeekSnapshot()
         } else {
-            // Just update the check date, no progression yet
-            DebugLog.log("⏳ Maintaining current week and goals")
-            var updatedPlan = plan
-            updatedPlan.lastProgressionCheckDate = today
-            saveWorkoutPlan(updatedPlan)
+            completionRate = liveCompletionRate(for: plan)
+            judgedWeekStart = weeklyProgress.weekStartDate
         }
+
+        let action = PlanProgressionAction.decide(completionRate: completionRate, currentWeek: plan.currentWeek)
+        DebugLog.log("📊 Weekly progression: \(Int((completionRate * 100).rounded()))% → week \(action.advancesWeek ? plan.currentWeek + 1 : plan.currentWeek), ×\(action.goalMultiplier)")
+
+        let updatedPlan: WorkoutPlan
+        if action.advancesWeek || action.goalMultiplier != 1.0 {
+            var progressed = WorkoutPlanGenerator.regeneratePlanWithProgression(
+                currentPlan: plan,
+                profile: userProfile,
+                assessment: fitnessAssessment,
+                newWeek: action.advancesWeek ? plan.currentWeek + 1 : plan.currentWeek,
+                weeklyGoalMultiplier: action.goalMultiplier
+            )
+            progressed.lastProgressionCheckDate = now
+            updatedPlan = progressed
+        } else {
+            var held = plan
+            held.lastProgressionCheckDate = now
+            updatedPlan = held
+        }
+
+        saveWorkoutPlan(updatedPlan)
+        recordPlanProgressionNotice(
+            previousPlan: plan,
+            updatedPlan: updatedPlan,
+            completionRate: completionRate,
+            action: action,
+            judgedWeekStart: judgedWeekStart,
+            decidedAt: now
+        )
     }
-    
-    /// Calculate weekly completion rate (0.0 to 1.0)
-    private func calculateWeeklyCompletionRate() -> Double {
-        guard let plan = currentWorkoutPlan else { return 0.0 }
-        
-        // Calculate total goals
+
+    private func liveCompletionRate(for plan: WorkoutPlan) -> Double {
         let totalGoal = plan.weeklyGoals.pushups + plan.weeklyGoals.situps + plan.weeklyGoals.squats
-        
-        // Calculate total completed
         let totalCompleted = weeklyProgress.pushupsCompleted + weeklyProgress.situpsCompleted + weeklyProgress.squatsCompleted
-        
-        guard totalGoal > 0 else { return 0.0 }
-        
-        return min(Double(totalCompleted) / Double(totalGoal), 1.0)
+        guard totalGoal > 0 else { return 0 }
+        return min(Double(totalCompleted) / Double(totalGoal), 1)
     }
-    
-    /// Determine whether to progress and what multiplier to apply to goals
-    /// Returns: (shouldProgressToNextWeek, goalMultiplier)
-    private func determineProgressionAction(completionRate: Double, currentWeek: Int) -> (Bool, Double) {
-        
-        // If at max week (6+), don't progress further but can still adjust goals
-        if currentWeek >= 6 {
-            if completionRate >= 0.9 {
-                return (false, 1.1)  // Don't progress week, but increase goals 10%
-            } else if completionRate >= 0.7 {
-                return (false, 1.0)  // Maintain
-            } else {
-                return (false, 0.9)  // Reduce goals 10%
-            }
+
+    private func recordPlanProgressionNotice(
+        previousPlan: WorkoutPlan,
+        updatedPlan: WorkoutPlan,
+        completionRate: Double,
+        action: PlanProgressionAction,
+        judgedWeekStart: Date,
+        decidedAt: Date
+    ) {
+        let notice = PlanProgressionNotice(
+            id: UUID().uuidString,
+            decidedAt: decidedAt,
+            judgedWeekStart: judgedWeekStart,
+            completionRate: completionRate,
+            previousWeek: previousPlan.currentWeek,
+            newWeek: updatedPlan.currentWeek,
+            previousPhase: previousPlan.progressionPhase,
+            newPhase: updatedPlan.progressionPhase,
+            goalMultiplier: action.goalMultiplier,
+            advancesWeek: action.advancesWeek
+        )
+        planProgressionNotice = notice
+        persistPlanProgressionNotice()
+    }
+
+    private func persistPlanProgressionNotice() {
+        guard let notice = planProgressionNotice,
+              let data = try? JSONEncoder().encode(notice) else {
+            UserDefaults.standard.removeObject(forKey: planProgressionNoticeKey)
+            return
         }
-        
-        // Normal progression logic
-        if completionRate >= 0.9 {
-            // Excellent performance (90%+): Progress and increase goals 5-10%
-            return (true, 1.05)
-        } else if completionRate >= 0.7 {
-            // Good performance (70-89%): Progress but maintain goals
-            return (true, 1.0)
-        } else if completionRate >= 0.5 {
-            // Moderate performance (50-69%): Don't progress yet, maintain goals
-            return (false, 1.0)
-        } else {
-            // Low performance (<50%): Don't progress, reduce goals 10%
-            return (false, 0.9)
+        UserDefaults.standard.set(data, forKey: planProgressionNoticeKey)
+    }
+
+    private func persistClosedWeekSnapshot() {
+        guard let snapshot = closedWeekSnapshot,
+              let data = try? JSONEncoder().encode(snapshot) else {
+            UserDefaults.standard.removeObject(forKey: closedWeekSnapshotKey)
+            return
         }
+        UserDefaults.standard.set(data, forKey: closedWeekSnapshotKey)
     }
     
     // Check if user has completed onboarding

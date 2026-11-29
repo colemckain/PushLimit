@@ -28,6 +28,11 @@ struct HomeScreen: View {
                 headerSection
                     .appearStaggered(index: 0, revealed: contentRevealed, reduceMotion: reduceMotion)
 
+                if let notice = workoutViewModel.planProgressionNotice {
+                    planUpdateSection(notice)
+                        .appearStaggered(index: 1, revealed: contentRevealed, reduceMotion: reduceMotion)
+                }
+
                 if let plan = workoutViewModel.currentWorkoutPlan {
                     progressionSection(plan)
                         .appearStaggered(index: 1, revealed: contentRevealed, reduceMotion: reduceMotion)
@@ -248,6 +253,46 @@ struct HomeScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
+        }
+    }
+
+    // MARK: - Plan update
+
+    private func planUpdateSection(_ notice: PlanProgressionNotice) -> some View {
+        let tone = workoutViewModel.feedbackTone
+        let accent = workoutViewModel.themeColor
+
+        return AppScreenSection(title: "Plan update", accentColor: accent) {
+            HStack(alignment: .top, spacing: 12) {
+                AppIconBadge(systemName: notice.symbolName, color: accent)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(notice.title(tone: tone))
+                        .font(.system(size: AppTypography.body, weight: .semibold))
+                        .foregroundColor(.customLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(notice.message(tone: tone))
+                        .font(.system(size: AppTypography.caption, weight: .medium))
+                        .foregroundColor(.customSecondaryLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    workoutViewModel.dismissPlanProgressionNotice()
+                } label: {
+                    Text("Got it")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss plan update")
+            }
+            .padding(AppSpacing.groupInner)
+            .accessibilityElement(children: .contain)
         }
     }
 
