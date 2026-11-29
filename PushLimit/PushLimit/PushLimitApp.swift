@@ -22,6 +22,7 @@ struct PushLimitApp: App {
     @AppStorage("isFirstLaunch") private var isFirstLaunch: Bool = true
     @StateObject private var workoutViewModel = WorkoutViewModel()
     @State private var showSplash = true
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         FirebaseBootstrap.configureIfNeeded()
@@ -62,9 +63,15 @@ struct PushLimitApp: App {
             }
             .onAppear {
                 FirebaseUserDataService.shared.attach(workoutViewModel)
+                workoutViewModel.refreshWeeklyPlan()
             }
             .onReceive(NotificationCenter.default.publisher(for: .userDidResetAllData)) { _ in
                 isFirstLaunch = true
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                workoutViewModel.refreshWeeklyPlan()
             }
         }
         .modelContainer(sharedModelContainer)
