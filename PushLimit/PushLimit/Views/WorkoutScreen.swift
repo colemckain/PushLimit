@@ -15,6 +15,8 @@ struct WorkoutScreen: View {
     @State private var coreHubDailyOverride: Int? = nil
     @State private var shouldResetNavigation = false
     @State private var restDayLegChoseStrength = false
+    /// Rest day only: nil until they pick guided vs rep it out, then the challenge levels appear.
+    @State private var restDayPushRepItOut: Bool? = nil
     @Binding var selectedTab: Int
     @State private var selectedPresetTotal: Int?
     @State private var contentRevealed = false
@@ -148,7 +150,7 @@ struct WorkoutScreen: View {
     }
 
     private var shouldShowPushModeChoice: Bool {
-        guard !isRestDay, let ex = selectedExercise else { return false }
+        guard let ex = selectedExercise else { return false }
         return ex.id == "pushups" &&
             !workoutViewModel.hasCompletedExerciseToday(exerciseId: ex.id)
     }
@@ -172,6 +174,10 @@ struct WorkoutScreen: View {
         if CoreWorkoutSupport.isCoreCatalogId(ex.id) {
             return false
         }
+        // Push-ups: show Easy/Medium/Hard only after they pick guided or rep it out.
+        if ex.id == "pushups" {
+            return restDayPushRepItOut != nil
+        }
         return true
     }
     
@@ -185,6 +191,10 @@ struct WorkoutScreen: View {
                 .appearStaggered(index: 1, revealed: contentRevealed, reduceMotion: reduceMotion)
             exerciseSelectionSection
                 .appearStaggered(index: 2, revealed: contentRevealed, reduceMotion: reduceMotion)
+            if shouldShowPushModeChoice {
+                pushWorkoutChoiceButtons
+                    .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
+            }
             if shouldShowLegModeChoice {
                 legWorkoutChoiceButtons
                     .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
@@ -237,6 +247,11 @@ struct WorkoutScreen: View {
                     
                     exerciseSelectionSection
                         .appearStaggered(index: 2, revealed: contentRevealed, reduceMotion: reduceMotion)
+
+                    if showsPushChoice {
+                        pushWorkoutChoiceButtons
+                            .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
+                    }
                 }
                 .padding(.top, 6)
                 
@@ -247,9 +262,6 @@ struct WorkoutScreen: View {
                         .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
                 } else if showsCoreStart {
                     coreWorkoutStartButton
-                        .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
-                } else if showsPushChoice {
-                    pushWorkoutChoiceButtons
                         .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
                 } else if showsStart {
                     startButton
@@ -424,6 +436,7 @@ struct WorkoutScreen: View {
                                     guard !done else { return }
                                     if selectedExercise?.id != exercise.id {
                                         restDayLegChoseStrength = false
+                                        restDayPushRepItOut = nil
                                         selectedPresetTotal = nil
                                     }
                                     selectedExercise = exercise
@@ -511,7 +524,7 @@ struct WorkoutScreen: View {
         return "Rep timer & wall sits"
     }
 
-    private func legModeCard(title: String, subtitle: String, icon: String) -> some View {
+    private func legModeCard(title: String, subtitle: String, icon: String, isSelected: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 22, weight: .semibold))
@@ -530,11 +543,11 @@ struct WorkoutScreen: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.customSecondaryBackground)
+        .background(isSelected ? workoutViewModel.themeColor.opacity(0.10) : Color.customSecondaryBackground)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(workoutViewModel.themeColor.opacity(0.25), lineWidth: 1)
+                .stroke(workoutViewModel.themeColor.opacity(isSelected ? 0.9 : 0.25), lineWidth: isSelected ? 2 : 1)
         )
     }
 
@@ -616,27 +629,29 @@ struct WorkoutScreen: View {
 
     private var pushWorkoutChoiceButtons: some View {
         VStack(spacing: 10) {
-            Text("Choose today’s push-ups")
+            Text(isRestDay ? "How do you want to do push-ups?" : "How do you want to finish push-ups?")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.customSecondaryLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
 
             HStack(alignment: .top, spacing: 10) {
-                Button(action: handleStartPlannedPushWorkout) {
+                Button(action: { choosePushMode(repItOut: false) }) {
                     legModeCard(
-                        title: "Today’s workout",
-                        subtitle: pushPlannedSubtitle,
-                        icon: "list.bullet.rectangle"
+                        title: "Guided workout",
+                        subtitle: isRestDay ? "Sets, timer, and rest · then pick a level" : pushPlannedSubtitle,
+                        icon: "list.bullet.rectangle",
+                        isSelected: isRestDay && restDayPushRepItOut == false
                     )
                 }
                 .buttonStyle(.pressable)
 
-                Button(action: handleStartRepItOut) {
+                Button(action: { choosePushMode(repItOut: true) }) {
                     legModeCard(
                         title: "Rep it out",
-                        subtitle: pushRepItOutSubtitle,
-                        icon: "bolt.fill"
+                        subtitle: isRestDay ? "One block, no timer · then pick a level" : pushRepItOutSubtitle,
+                        icon: "bolt.fill",
+                        isSelected: isRestDay && restDayPushRepItOut == true
                     )
                 }
                 .buttonStyle(.pressable)
@@ -647,17 +662,17 @@ struct WorkoutScreen: View {
         .padding(.bottom, 4)
     }
 
-    private func handleStartPlannedPushWorkout() {
-        guard let exercise = selectedExercise, exercise.id == "pushups" else { return }
-        startWorkoutHapticTick &+= 1
-        startWorkoutForExercise(exercise, repItOut: false)
-    }
-
-    private func handleStartRepItOut() {
+    private func choosePushMode(repItOut: Bool) {
         guard let exercise = selectedExercise, exercise.id == "pushups" else { return }
         guard !workoutViewModel.hasCompletedExerciseToday(exerciseId: exercise.id) else { return }
+        if isRestDay {
+            withAnimation(.easeOut(duration: 0.2)) {
+                restDayPushRepItOut = repItOut
+            }
+            return
+        }
         startWorkoutHapticTick &+= 1
-        startWorkoutForExercise(exercise, repItOut: true)
+        startWorkoutForExercise(exercise, repItOut: repItOut)
     }
 
     // MARK: - Start Button
@@ -912,12 +927,19 @@ struct WorkoutScreen: View {
     
     private func startPresetWorkout(totalReps: Int) {
         guard let exercise = selectedExercise else { return }
-        DebugLog.log("🎯 Starting rest-day challenge (\(totalReps) reps) for \(exercise.name)")
-        startWorkoutWithReps(exercise: exercise, reps: totalReps)
+        let repItOut = exercise.id == "pushups" && restDayPushRepItOut == true
+        DebugLog.log("🎯 Starting rest-day challenge (\(totalReps) reps) for \(exercise.name)\(repItOut ? " (rep it out)" : "")")
+        startWorkoutWithReps(exercise: exercise, reps: totalReps, repItOut: repItOut)
     }
-    
+
     private func restDayChallengeSubtitle(exerciseName: String) -> String {
-        "On a rest day, pick Easy, Medium, or Hard to run \(exerciseName) with a short set breakdown — tap a card to start."
+        if selectedExercise?.id == "pushups" {
+            if restDayPushRepItOut == true {
+                return "Rep it out · one block, no timer. Tap a level to start."
+            }
+            return "Guided workout · sets, timer, and rest. Tap a level to start."
+        }
+        return "On a rest day, pick Easy, Medium, or Hard to run \(exerciseName) with a short set breakdown — tap a card to start."
     }
     
     private func presetWorkoutOptions() -> [PresetWorkoutOption] {
@@ -948,6 +970,7 @@ struct WorkoutScreen: View {
         if let ex = selectedExercise, workoutViewModel.hasCompletedExerciseToday(exerciseId: ex.id) {
             selectedExercise = nil
             restDayLegChoseStrength = false
+            restDayPushRepItOut = nil
             selectedPresetTotal = nil
         }
         selectFirstIncompleteExerciseIfNeeded()
