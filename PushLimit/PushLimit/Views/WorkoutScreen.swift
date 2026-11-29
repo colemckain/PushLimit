@@ -7,12 +7,16 @@ struct WorkoutScreen: View {
     @State private var selectedExercise: Exercise?
     @State private var sessionExercise: Exercise?
     @State private var sessionReps: Int?
+    /// Push-ups only: one block of today's total, marked complete by the user.
+    @State private var sessionRepItOut = false
     @State private var navigateToSession = false
     @State private var navigateToRunSession = false
     @State private var navigateToCoreHub = false
     @State private var coreHubDailyOverride: Int? = nil
     @State private var shouldResetNavigation = false
     @State private var restDayLegChoseStrength = false
+    /// Rest day only: nil until they pick guided vs rep it out, then the challenge levels appear.
+    @State private var restDayPushRepItOut: Bool? = nil
     @Binding var selectedTab: Int
     @State private var selectedPresetTotal: Int?
     @State private var contentRevealed = false
@@ -91,7 +95,9 @@ struct WorkoutScreen: View {
                         selectedExercise = nil
                         sessionExercise = nil
                         sessionReps = nil
-                    }
+                        sessionRepItOut = false
+                    },
+                    repItOut: sessionRepItOut
                 )
             }
         }
@@ -143,11 +149,18 @@ struct WorkoutScreen: View {
             !workoutViewModel.hasCompletedExerciseToday(exerciseId: ex.id)
     }
 
+    private var shouldShowPushModeChoice: Bool {
+        guard let ex = selectedExercise else { return false }
+        return ex.id == "pushups" &&
+            !workoutViewModel.hasCompletedExerciseToday(exerciseId: ex.id)
+    }
+
     private var shouldShowStandardStartButton: Bool {
         guard !isRestDay, let ex = selectedExercise else { return false }
         guard !workoutViewModel.hasCompletedExerciseToday(exerciseId: ex.id) else { return false }
         return ex.id != LegWorkoutSupport.strengthExerciseId &&
-            !CoreWorkoutSupport.isCoreCatalogId(ex.id)
+            !CoreWorkoutSupport.isCoreCatalogId(ex.id) &&
+            ex.id != "pushups"
     }
     
     private var shouldShowPresetSection: Bool {
@@ -160,6 +173,10 @@ struct WorkoutScreen: View {
         // Core: hub handles volume; skip sit-up-style presets.
         if CoreWorkoutSupport.isCoreCatalogId(ex.id) {
             return false
+        }
+        // Push-ups: show Easy/Medium/Hard only after they pick guided or rep it out.
+        if ex.id == "pushups" {
+            return restDayPushRepItOut != nil
         }
         return true
     }
@@ -174,6 +191,10 @@ struct WorkoutScreen: View {
                 .appearStaggered(index: 1, revealed: contentRevealed, reduceMotion: reduceMotion)
             exerciseSelectionSection
                 .appearStaggered(index: 2, revealed: contentRevealed, reduceMotion: reduceMotion)
+            if shouldShowPushModeChoice {
+                pushWorkoutChoiceButtons
+                    .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
+            }
             if shouldShowLegModeChoice {
                 legWorkoutChoiceButtons
                     .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
@@ -200,11 +221,14 @@ struct WorkoutScreen: View {
             let showsStart = includeStartButton && shouldShowStandardStartButton
             let showsLegChoice = includeStartButton && shouldShowLegModeChoice
             let showsCoreStart = includeStartButton && shouldShowCoreStartButton
+            let showsPushChoice = includeStartButton && shouldShowPushModeChoice
             let showsDescription = selectedExercise.map {
                 !workoutViewModel.hasCompletedExerciseToday(exerciseId: $0.id)
             } ?? false
             let pickerHeight = exerciseSelectionBlockHeight(showsDescription: showsDescription)
-            let startButtonHeight: CGFloat = (showsStart || showsLegChoice || showsCoreStart) ? 118 : 0
+            let startButtonHeight: CGFloat = showsPushChoice
+                ? 184
+                : ((showsStart || showsLegChoice || showsCoreStart) ? 118 : 0)
             let headerHeight: CGFloat = 50
             let verticalChrome: CGFloat = (isIPad ? 12 : 4) + tabBarClearance + 16
             let planHeight = max(
@@ -223,6 +247,11 @@ struct WorkoutScreen: View {
                     
                     exerciseSelectionSection
                         .appearStaggered(index: 2, revealed: contentRevealed, reduceMotion: reduceMotion)
+
+                    if showsPushChoice {
+                        pushWorkoutChoiceButtons
+                            .appearStaggered(index: 3, revealed: contentRevealed, reduceMotion: reduceMotion)
+                    }
                 }
                 .padding(.top, 6)
                 
@@ -385,7 +414,7 @@ struct WorkoutScreen: View {
                     .font(.system(size: AppTypography.sectionTitle, weight: .semibold))
                     .foregroundColor(.customLabel)
                 Spacer()
-                Text("Tap · 2× start")
+                Text("Tap to choose")
                     .font(.system(size: AppTypography.captionSmall, weight: .medium))
                     .foregroundColor(.customSecondaryLabel)
             }
@@ -407,15 +436,16 @@ struct WorkoutScreen: View {
                                     guard !done else { return }
                                     if selectedExercise?.id != exercise.id {
                                         restDayLegChoseStrength = false
+                                        restDayPushRepItOut = nil
                                         selectedPresetTotal = nil
                                     }
                                     selectedExercise = exercise
                                 },
                                 onDoubleTap: {
                                     guard !done else { return }
-                                    if exercise.id == LegWorkoutSupport.strengthExerciseId {
+                                    if exercise.id == LegWorkoutSupport.strengthExerciseId || exercise.id == "pushups" {
                                         selectedExercise = exercise
-                                        // Always offer the run/squats choice — never skip straight past Run.
+                                        // Legs and push-ups always show a mode choice — never skip it.
                                         return
                                     }
                                     if CoreWorkoutSupport.isCoreCatalogId(exercise.id) {
@@ -494,7 +524,7 @@ struct WorkoutScreen: View {
         return "Rep timer & wall sits"
     }
 
-    private func legModeCard(title: String, subtitle: String, icon: String) -> some View {
+    private func legModeCard(title: String, subtitle: String, icon: String, isSelected: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 22, weight: .semibold))
@@ -507,15 +537,17 @@ struct WorkoutScreen: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.customSecondaryLabel)
                 .multilineTextAlignment(.leading)
+                .lineLimit(3)
+                .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.customSecondaryBackground)
+        .background(isSelected ? workoutViewModel.themeColor.opacity(0.10) : Color.customSecondaryBackground)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(workoutViewModel.themeColor.opacity(0.25), lineWidth: 1)
+                .stroke(workoutViewModel.themeColor.opacity(isSelected ? 0.9 : 0.25), lineWidth: isSelected ? 2 : 1)
         )
     }
 
@@ -562,6 +594,87 @@ struct WorkoutScreen: View {
         "Full session in one sitting · earlier reps still count"
     }
     
+    // MARK: - Push-up mode choice
+
+    private var pushDayTotalReps: Int {
+        if let exercise = selectedExercise, let planExercise = matchedPlanExercise(for: exercise) {
+            return planExercise.totalReps
+        }
+        if let exercise = selectedExercise {
+            return getFallbackReps(for: exercise)
+        }
+        return 10
+    }
+
+    private var pushPlannedSubtitle: String {
+        if hasIncompleteSelectedWorkout {
+            return "Sets and rest · earlier reps still count"
+        }
+        if let exercise = selectedExercise, let planExercise = matchedPlanExercise(for: exercise) {
+            let minutes = WorkoutDurationEstimate.tildeMinutesLabel(
+                totalSeconds: WorkoutDurationEstimate.totalSessionSeconds(planExercise: planExercise)
+            )
+            return "\(planExercise.sets)×\(planExercise.repsPerSet) · \(planExercise.totalReps) total · \(minutes)"
+        }
+        return "Sets and rest · \(pushDayTotalReps) push-ups"
+    }
+
+    private var pushRepItOutSubtitle: String {
+        let total = pushDayTotalReps
+        if hasIncompleteSelectedWorkout {
+            return "All \(total) push-ups in one go · earlier reps still count"
+        }
+        return "Complete all \(total) push-ups for today in one go"
+    }
+
+    private var pushWorkoutChoiceButtons: some View {
+        VStack(spacing: 10) {
+            Text(isRestDay ? "How do you want to do push-ups?" : "How do you want to finish push-ups?")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.customSecondaryLabel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+
+            HStack(alignment: .top, spacing: 10) {
+                Button(action: { choosePushMode(repItOut: false) }) {
+                    legModeCard(
+                        title: "Guided workout",
+                        subtitle: isRestDay ? "Sets, timer, and rest · then pick a level" : pushPlannedSubtitle,
+                        icon: "list.bullet.rectangle",
+                        isSelected: isRestDay && restDayPushRepItOut == false
+                    )
+                }
+                .buttonStyle(.pressable)
+
+                Button(action: { choosePushMode(repItOut: true) }) {
+                    legModeCard(
+                        title: "Rep it out",
+                        subtitle: isRestDay ? "One block, no timer · then pick a level" : pushRepItOutSubtitle,
+                        icon: "bolt.fill",
+                        isSelected: isRestDay && restDayPushRepItOut == true
+                    )
+                }
+                .buttonStyle(.pressable)
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
+    private func choosePushMode(repItOut: Bool) {
+        guard let exercise = selectedExercise, exercise.id == "pushups" else { return }
+        guard !workoutViewModel.hasCompletedExerciseToday(exerciseId: exercise.id) else { return }
+        if isRestDay {
+            withAnimation(.easeOut(duration: 0.2)) {
+                restDayPushRepItOut = repItOut
+            }
+            return
+        }
+        startWorkoutHapticTick &+= 1
+        startWorkoutForExercise(exercise, repItOut: repItOut)
+    }
+
     // MARK: - Start Button
     private var startButton: some View {
         Button(action: handleStartWorkout) {
@@ -755,7 +868,7 @@ struct WorkoutScreen: View {
         }
     }
     
-    private func startWorkoutForExercise(_ exercise: Exercise) {
+    private func startWorkoutForExercise(_ exercise: Exercise, repItOut: Bool = false) {
         guard !workoutViewModel.hasCompletedExerciseToday(exerciseId: exercise.id) else {
             DebugLog.log("⏭️ \(exercise.name) already completed today.")
             return
@@ -767,7 +880,7 @@ struct WorkoutScreen: View {
             DebugLog.log("❌ No today's plan found - using fallback reps")
             // Fallback to default reps if no plan
             let fallbackReps = getFallbackReps(for: exercise)
-            startWorkoutWithReps(exercise: exercise, reps: fallbackReps)
+            startWorkoutWithReps(exercise: exercise, reps: fallbackReps, repItOut: repItOut)
             return 
         }
         
@@ -789,16 +902,16 @@ struct WorkoutScreen: View {
         
         if let planExercise = planExercise {
             DebugLog.log("✅ Found exercise in plan: \(planExercise.exercise) with \(planExercise.repsPerSet) reps")
-            startWorkoutWithReps(exercise: exercise, reps: planExercise.totalReps)
+            startWorkoutWithReps(exercise: exercise, reps: planExercise.totalReps, repItOut: repItOut)
         } else {
             DebugLog.log("❌ No matching exercise found in plan - using fallback reps")
             let fallbackReps = getFallbackReps(for: exercise)
-            startWorkoutWithReps(exercise: exercise, reps: fallbackReps)
+            startWorkoutWithReps(exercise: exercise, reps: fallbackReps, repItOut: repItOut)
         }
     }
     
-    private func startWorkoutWithReps(exercise: Exercise, reps: Int) {
-        DebugLog.log("🚀 Starting workout: \(exercise.name) with \(reps) reps")
+    private func startWorkoutWithReps(exercise: Exercise, reps: Int, repItOut: Bool = false) {
+        DebugLog.log("🚀 Starting workout: \(exercise.name) with \(reps) reps\(repItOut ? " (rep it out)" : "")")
         
         // Start app restriction if enabled
         let restrictionService = AppRestrictionService.shared
@@ -808,17 +921,25 @@ struct WorkoutScreen: View {
         
         sessionExercise = exercise
         sessionReps = reps
+        sessionRepItOut = repItOut && exercise.id == "pushups"
         navigateToSession = true
     }
     
     private func startPresetWorkout(totalReps: Int) {
         guard let exercise = selectedExercise else { return }
-        DebugLog.log("🎯 Starting rest-day challenge (\(totalReps) reps) for \(exercise.name)")
-        startWorkoutWithReps(exercise: exercise, reps: totalReps)
+        let repItOut = exercise.id == "pushups" && restDayPushRepItOut == true
+        DebugLog.log("🎯 Starting rest-day challenge (\(totalReps) reps) for \(exercise.name)\(repItOut ? " (rep it out)" : "")")
+        startWorkoutWithReps(exercise: exercise, reps: totalReps, repItOut: repItOut)
     }
-    
+
     private func restDayChallengeSubtitle(exerciseName: String) -> String {
-        "On a rest day, pick Easy, Medium, or Hard to run \(exerciseName) with a short set breakdown — tap a card to start."
+        if selectedExercise?.id == "pushups" {
+            if restDayPushRepItOut == true {
+                return "Rep it out · one block, no timer. Tap a level to start."
+            }
+            return "Guided workout · sets, timer, and rest. Tap a level to start."
+        }
+        return "On a rest day, pick Easy, Medium, or Hard to run \(exerciseName) with a short set breakdown — tap a card to start."
     }
     
     private func presetWorkoutOptions() -> [PresetWorkoutOption] {
@@ -849,6 +970,7 @@ struct WorkoutScreen: View {
         if let ex = selectedExercise, workoutViewModel.hasCompletedExerciseToday(exerciseId: ex.id) {
             selectedExercise = nil
             restDayLegChoseStrength = false
+            restDayPushRepItOut = nil
             selectedPresetTotal = nil
         }
         selectFirstIncompleteExerciseIfNeeded()
