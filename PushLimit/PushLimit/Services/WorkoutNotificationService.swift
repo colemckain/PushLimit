@@ -193,6 +193,7 @@ class WorkoutNotificationService: NSObject, ObservableObject {
         center.removeDeliveredNotifications(withIdentifiers: [id])
     }
     
+    #if DEBUG
     /// Dev / Test & Cheats — fires the early-quit reminder immediately for the current tone.
     func testEarlyQuitNotification(exerciseName: String = "Push-ups", completedReps: Int = 12) {
         Task { @MainActor in
@@ -230,6 +231,7 @@ class WorkoutNotificationService: NSObject, ObservableObject {
             }
         }
     }
+    #endif
     
     // MARK: - Generate Morning Notification Content
     /// Lock-screen safe copy — delegates to `PushLimitNotificationCopy`.
@@ -303,6 +305,7 @@ class WorkoutNotificationService: NSObject, ObservableObject {
         DebugLog.log("🗑️ All workout and sleep notifications removed")
     }
     
+    #if DEBUG
     // MARK: - Test Notifications
     func testMorningNotification(workoutViewModel: WorkoutViewModel) {
         let todaysRecommendation = workoutViewModel.getTodaysRecommendation()
@@ -363,6 +366,7 @@ class WorkoutNotificationService: NSObject, ObservableObject {
             }
         }
     }
+    #endif
 }
 
 // MARK: - UNUserNotificationCenterDelegate
