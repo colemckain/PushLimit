@@ -11,6 +11,7 @@ struct ProgressScreen: View {
             VStack(alignment: .leading, spacing: AppSpacing.sectionGap) {
                 weeklyProgressSection
                 weeklyGoalsProgressSection
+                overTimeSection
                 lifetimeStatsSection
                 trainingJourneySection
                 recentActivitySection
@@ -104,6 +105,18 @@ struct ProgressScreen: View {
                 .padding(.horizontal, AppSpacing.groupInner)
                 .padding(.vertical, 6)
             }
+        }
+    }
+
+    // MARK: - Last 8 weeks
+
+    @ViewBuilder
+    private var overTimeSection: some View {
+        if !workoutViewModel.workouts.isEmpty {
+            ProgressHistorySection(
+                snapshot: ProgressHistory.make(workouts: workoutViewModel.workouts),
+                accent: workoutViewModel.themeColor
+            )
         }
     }
 
@@ -473,9 +486,7 @@ struct ProgressScreen: View {
 
     private func getCurrentWeekDates() -> [Date] {
         let calendar = Calendar.current
-        let today = Date()
-        let currentDay = calendar.component(.weekday, from: today) - 1
-        let startOfWeek = calendar.date(byAdding: .day, value: -currentDay, to: today) ?? today
+        let startOfWeek = ProgressHistory.weekStart(for: Date(), calendar: calendar)
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: startOfWeek) }
     }
 
