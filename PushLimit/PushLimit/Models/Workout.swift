@@ -7,6 +7,8 @@ struct Workout: Identifiable, Codable {
     let timestamp: Date
     let timeSpent: Int // in seconds
     let distanceMeters: Double?
+    /// Wall-sit seconds credited by this workout. Used to reverse weekly totals if the row is deleted.
+    let wallSitSeconds: Int
     /// True only when the user finished the full session (sets + rests) in one sitting.
     let isFullSessionCompletion: Bool
 
@@ -17,6 +19,7 @@ struct Workout: Identifiable, Codable {
         timestamp: Date = Date(),
         timeSpent: Int,
         distanceMeters: Double? = nil,
+        wallSitSeconds: Int = 0,
         isFullSessionCompletion: Bool = true
     ) {
         self.id = id
@@ -25,6 +28,7 @@ struct Workout: Identifiable, Codable {
         self.timestamp = timestamp
         self.timeSpent = timeSpent
         self.distanceMeters = distanceMeters
+        self.wallSitSeconds = max(0, wallSitSeconds)
         self.isFullSessionCompletion = isFullSessionCompletion
     }
 
@@ -36,6 +40,7 @@ struct Workout: Identifiable, Codable {
         timestamp = try container.decode(Date.self, forKey: .timestamp)
         timeSpent = try container.decode(Int.self, forKey: .timeSpent)
         distanceMeters = try container.decodeIfPresent(Double.self, forKey: .distanceMeters)
+        wallSitSeconds = try container.decodeIfPresent(Int.self, forKey: .wallSitSeconds) ?? 0
         isFullSessionCompletion = try container.decodeIfPresent(Bool.self, forKey: .isFullSessionCompletion) ?? true
     }
 

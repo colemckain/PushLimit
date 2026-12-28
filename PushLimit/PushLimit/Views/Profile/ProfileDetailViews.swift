@@ -329,7 +329,9 @@ struct ProfilePlanDetailView: View {
     @State private var showingThemeColorPicker = false
     @State private var showingFeedbackToneEditor = false
     @State private var navigateToAssessment = false
+    #if DEBUG
     @State private var devStreakDays = "7"
+    #endif
 
     var body: some View {
         ScrollView {
@@ -337,7 +339,9 @@ struct ProfilePlanDetailView: View {
                 ProfileDetailHeader(title: "Plan & preferences")
                 weeklyGoalsSection
                 preferencesSection
+                #if DEBUG
                 devToolsSection
+                #endif
             }
             .frame(maxWidth: 600)
             .centerOnIPad(700)
@@ -512,6 +516,7 @@ struct ProfilePlanDetailView: View {
         .appSectionContainer()
     }
 
+    #if DEBUG
     private var devToolsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
@@ -663,6 +668,7 @@ struct ProfilePlanDetailView: View {
         }
         .appSectionContainer(strokeColor: Color.orange.opacity(0.18))
     }
+    #endif
 
     private var sleepSubtitle: String {
         if let s = workoutViewModel.userProfile.sleepSchedule {
@@ -671,20 +677,24 @@ struct ProfilePlanDetailView: View {
         return "Set bedtime and wake time"
     }
 
+    #if DEBUG
     private var planPhaseSummary: String {
         guard let plan = workoutViewModel.currentWorkoutPlan else {
             return "No active plan yet."
         }
         return "Current: Week \(plan.currentWeek) · \(plan.progressionPhase)"
     }
+    #endif
 
     private var divider: some View {
         Divider().opacity(0.35).padding(.leading, 52)
     }
 
+    #if DEBUG
     private var devDivider: some View {
         Divider().opacity(0.3)
     }
+    #endif
 
     private func weeklyRow(_ progress: GoalProgress) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -751,6 +761,7 @@ struct ProfilePlanDetailView: View {
         .disabled(action == nil)
     }
 
+    #if DEBUG
     private func devButtonRow(
         title: String,
         subtitle: String,
@@ -795,6 +806,7 @@ struct ProfilePlanDetailView: View {
         }
         .buttonStyle(.plain)
     }
+    #endif
 }
 
 // MARK: - Help & legal

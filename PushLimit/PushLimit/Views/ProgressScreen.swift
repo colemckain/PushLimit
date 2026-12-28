@@ -31,7 +31,7 @@ struct ProgressScreen: View {
                 }
             }
         } message: {
-            Text("Are you sure you want to delete this workout? This action cannot be undone.")
+            Text("This removes the workout and subtracts its reps from this week’s totals.")
         }
     }
 
@@ -480,8 +480,7 @@ struct ProgressScreen: View {
     }
 
     private func hasWorkoutOnDate(_ date: Date) -> Bool {
-        let calendar = Calendar.current
-        return workoutViewModel.workouts.contains { calendar.isDate($0.timestamp, inSameDayAs: date) }
+        workoutViewModel.hasFullSessionCompletion(on: date)
     }
 
     private func isToday(_ date: Date) -> Bool {
@@ -511,7 +510,11 @@ struct ProgressScreen: View {
 
     private func getLongestStreak() -> Int {
         let calendar = Calendar.current
-        let uniqueDays = Set(workoutViewModel.workouts.map { calendar.startOfDay(for: $0.timestamp) }).sorted()
+        let uniqueDays = Set(
+            workoutViewModel.workouts
+                .filter(\.isFullSessionCompletion)
+                .map { calendar.startOfDay(for: $0.timestamp) }
+        ).sorted()
         guard !uniqueDays.isEmpty else { return 0 }
 
         var longest = 1
@@ -529,8 +532,7 @@ struct ProgressScreen: View {
     }
 
     private func deleteWorkout(_ workout: Workout) {
-        workoutViewModel.workouts.removeAll { $0.id == workout.id }
-        workoutViewModel.saveUserData()
+        workoutViewModel.deleteWorkout(workout)
     }
 }
 
