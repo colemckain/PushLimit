@@ -354,7 +354,8 @@ class WorkoutViewModel: ObservableObject {
             return logged.contains("push")
         }
         if id.contains("squat") || id == LegWorkoutSupport.strengthExerciseId {
-            return LegWorkoutSupport.isLegWorkoutLog(logged) && logged != LegWorkoutSupport.runExerciseId
+            // A finished GPS run stands in for today's leg workout.
+            return LegWorkoutSupport.isLegWorkoutLog(logged)
         }
         return logged == id || logged.contains(id) || id.contains(logged)
     }
@@ -442,6 +443,7 @@ class WorkoutViewModel: ObservableObject {
 
     // MARK: - Testing / Cheat Actions
 
+    #if DEBUG
     func devAddLevel() {
         let xpNeeded = max(1, levelInfo.xpToNextLevel - levelInfo.xpInCurrentLevel)
         addXP(xpNeeded)
@@ -503,6 +505,7 @@ class WorkoutViewModel: ObservableObject {
         guard let start = calendar.date(byAdding: .day, value: -max(0, days), to: Date()) else { return false }
         return date >= start
     }
+    #endif
     
     func clearAllData() {
         workouts = []
@@ -594,15 +597,60 @@ class WorkoutViewModel: ObservableObject {
             exercise: LegWorkoutSupport.runExerciseId,
             reps: creditedSquatReps,
             timeSpent: timeSpent,
-            distanceMeters: distanceMeters
+            distanceMeters: distanceMeters,
+            isFullSessionCompletion: true
         )
         workouts.insert(workout, at: 0)
         updateWeeklyProgress(for: "Legs", reps: creditedSquatReps)
-        updateWallSitTime(seconds: 60)
         addXP(WorkoutRewards.xp(forRepGoal: creditedSquatReps))
         saveData()
         updateWorkoutNotifications()
         DebugLog.log("🏃 Completed leg run: \(LegWorkoutSupport.formatDistance(distanceMeters)) in \(timeSpent)s")
+    }
+
+    /// Removes a history row and reverses this week's reps and wall-sit seconds when the workout belongs to the current week.
+    func deleteWorkout(_ workout: Workout) {
+        workouts.removeAll { $0.id == workout.id }
+        reverseWeeklyProgress(for: workout)
+        saveData()
+        updateWorkoutNotifications()
+    }
+
+    private func reverseWeeklyProgress(for workout: Workout) {
+        checkAndResetWeeklyProgress()
+        let calendar = Calendar.current
+        let weekStart = calendar.startOfDay(for: weeklyProgress.weekStartDate)
+        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart),
+              workout.timestamp >= weekStart,
+              workout.timestamp < weekEnd else { return }
+
+        let exerciseLower = workout.exercise.lowercased()
+        if exerciseLower.contains("push") {
+            weeklyProgress.pushupsCompleted = max(0, weeklyProgress.pushupsCompleted - workout.reps)
+        } else if CoreWorkoutSupport.isCoreWorkoutLog(workout.exercise) {
+            weeklyProgress.situpsCompleted = max(0, weeklyProgress.situpsCompleted - workout.reps)
+        } else if LegWorkoutSupport.isLegWorkoutLog(workout.exercise) {
+            weeklyProgress.squatsCompleted = max(0, weeklyProgress.squatsCompleted - workout.reps)
+        }
+        if workout.wallSitSeconds > 0 {
+            weeklyProgress.wallSitTimeCompleted = max(0, weeklyProgress.wallSitTimeCompleted - workout.wallSitSeconds)
+        }
+    }
+
+    /// Seconds a leg run must last before it can finish and count as today's leg workout.
+    func requiredLegRunSeconds() -> Int {
+        if let planExercise = getTodaysRecommendation()?.exercises.first(where: { LegWorkoutSupport.isLegPlanExercise($0.exercise) }) {
+            return max(LegWorkoutSupport.minimumRunDurationSeconds, planExercise.sessionEstimatedTotalSeconds)
+        }
+        let reps = 10
+        let sets = WorkoutDurationEstimate.setCountForAdHocTotalReps(reps)
+        let estimated = WorkoutDurationEstimate.totalSessionSeconds(
+            totalReps: reps,
+            setCount: sets,
+            planExerciseLabel: "Leg Workout",
+            fallbackExerciseId: LegWorkoutSupport.strengthExerciseId
+        )
+        return max(LegWorkoutSupport.minimumRunDurationSeconds, estimated)
     }
     
     // MARK: - Goal Progress Calculation
@@ -714,27 +762,27 @@ class WorkoutViewModel: ObservableObject {
         return Array(workouts.prefix(count))
     }
     
+    /// A streak day needs a full session. An unfinished today does not break yesterday's streak.
     func getCurrentStreak() -> Int {
-        // Simple streak calculation - in a real app, this would be more sophisticated
         let calendar = Calendar.current
-        let today = Date()
-        var streak = 0
-        var currentDate = today
-        
-        while true {
-            let workoutsOnDate = workouts.filter { workout in
-                calendar.isDate(workout.timestamp, inSameDayAs: currentDate)
-            }
-            
-            if workoutsOnDate.isEmpty {
-                break
-            }
-            
-            streak += 1
+        var currentDate = Date()
+        if !hasFullSessionCompletion(on: currentDate, calendar: calendar) {
             currentDate = calendar.date(byAdding: .day, value: -1, to: currentDate) ?? currentDate
         }
-        
+
+        var streak = 0
+        while hasFullSessionCompletion(on: currentDate, calendar: calendar) {
+            streak += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: currentDate) else { break }
+            currentDate = previous
+        }
         return streak
+    }
+
+    func hasFullSessionCompletion(on date: Date, calendar: Calendar = .current) -> Bool {
+        workouts.contains { workout in
+            workout.isFullSessionCompletion && calendar.isDate(workout.timestamp, inSameDayAs: date)
+        }
     }
     
     func getTodaysWorkouts() -> [Workout] {

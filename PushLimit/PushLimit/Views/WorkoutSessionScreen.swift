@@ -1705,6 +1705,7 @@ struct WorkoutSessionScreen: View {
                 reps: max(repsToLog, 0),
                 timestamp: Date(),
                 timeSpent: elapsedSeconds,
+                wallSitSeconds: isLegWorkout ? totalWallSitTimeThisWorkout : 0,
                 isFullSessionCompletion: !earlyEnd
             )
             workoutViewModel.workouts.insert(workout, at: 0)

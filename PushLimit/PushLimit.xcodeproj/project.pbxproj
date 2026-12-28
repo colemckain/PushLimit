@@ -319,10 +319,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = PushLimit;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs access to camera to take photos for your profile.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "This app uses Face ID for secure authentication.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "PushLimit uses your location during active leg runs to track distance and map your route, including while the screen is locked or you switch to another app. Tracking stops when you pause or finish the run.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app needs access to microphone for voice features.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to photo library to select profile pictures.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
@@ -359,10 +356,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = PushLimit;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs access to camera to take photos for your profile.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "This app uses Face ID for secure authentication.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "PushLimit uses your location during active leg runs to track distance and map your route, including while the screen is locked or you switch to another app. Tracking stops when you pause or finish the run.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app needs access to microphone for voice features.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app needs access to photo library to select profile pictures.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;

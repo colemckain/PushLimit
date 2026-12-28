@@ -324,8 +324,8 @@ struct LegRunSessionScreen: View {
                             style: .primary
                         )
                     }
-                    .disabled(runTracker.elapsedSeconds < LegWorkoutSupport.minimumRunDurationSeconds)
-                    .opacity(runTracker.elapsedSeconds < LegWorkoutSupport.minimumRunDurationSeconds ? 0.55 : 1)
+                    .disabled(!canFinishRun)
+                    .opacity(canFinishRun ? 1 : 0.55)
                 } else {
                     Button(action: startRun) {
                         controlButtonLabel(
@@ -337,11 +337,11 @@ struct LegRunSessionScreen: View {
                 }
             }
 
-            if runTracker.isTracking,
-               runTracker.elapsedSeconds < LegWorkoutSupport.minimumRunDurationSeconds {
-                Text("Run at least \(LegWorkoutSupport.minimumRunDurationSeconds)s to finish.")
+            if runTracker.isTracking, !canFinishRun {
+                Text("Run at least \(finishRequirementLabel) to finish today's leg workout.")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.customSecondaryLabel)
+                    .multilineTextAlignment(.center)
             }
         }
     }
@@ -405,8 +405,29 @@ struct LegRunSessionScreen: View {
         }
     }
 
+    private var requiredRunSeconds: Int {
+        workoutViewModel.requiredLegRunSeconds()
+    }
+
+    private var canFinishRun: Bool {
+        runTracker.elapsedSeconds >= requiredRunSeconds
+    }
+
+    private var finishRequirementLabel: String {
+        let seconds = requiredRunSeconds
+        let minutes = seconds / 60
+        let remainder = seconds % 60
+        if minutes > 0, remainder == 0 {
+            return "\(minutes) min"
+        }
+        if minutes > 0 {
+            return "\(minutes) min \(remainder)s"
+        }
+        return "\(seconds)s"
+    }
+
     private func finishRun() {
-        guard runTracker.elapsedSeconds >= LegWorkoutSupport.minimumRunDurationSeconds else { return }
+        guard canFinishRun else { return }
 
         completedDistanceMeters = runTracker.distanceMeters
         completedElapsedSeconds = runTracker.elapsedSeconds
