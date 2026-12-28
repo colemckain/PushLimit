@@ -8,6 +8,21 @@ PushLimit saves profile, workouts, and progress to **Cloud Firestore** under `us
 
 Work through these in order. Items marked **repo** are in this project; items marked **console** are done in Firebase / Google Cloud.
 
+### 0. App Store privacy label (console)
+
+The live listing currently says **Data Not Collected**. That answer is wrong for this build. In App Store Connect → App Privacy, declare that the app collects data, used only for App Functionality, linked to the user, and not used for tracking:
+
+| Data type | Why |
+|-----------|-----|
+| Email Address | Firebase Auth account |
+| Name | Display name |
+| User ID | Firebase Auth UID |
+| Fitness | Assessment, workouts, goals, XP, and saved leg-run distance |
+| Other User Content | Profile details such as age, gender, goals, and sleep schedule |
+| Precise Location | GPS during an active leg run. The route stays on the device. Saved run distance is included in the optional cloud backup. |
+
+Do not select tracking, ads, or analytics. Point the listing’s privacy policy URL at a policy that matches the in-app Privacy Policy, including Firebase backup and leg-run location. `PrivacyInfo.xcprivacy` declares the same data types.
+
 ### 1. App Check enforcement (console)
 
 The app enables App Check in code (`FirebaseBootstrap.swift` — App Attest in Release, debug provider in Debug).
