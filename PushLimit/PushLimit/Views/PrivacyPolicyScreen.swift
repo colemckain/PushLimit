@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PrivacyPolicyScreen: View {
     private let contactEmail = "richcmckain@gmail.com"
-    private let effectiveDate = "July 26, 2026"
+    private let effectiveDate = "December 28, 2026"
 
     var body: some View {
         ScrollView {
@@ -70,7 +70,8 @@ struct PrivacyPolicyScreen: View {
                         "If you choose a GPS leg run, PushLimit uses your device location to calculate distance and draw your route on a map. " +
                         "With your permission, location updates continue while a run is active — including when the screen is locked or you switch to another app — so your workout is not interrupted. " +
                         "Location updates stop when you pause or finish the run. We do not track your location when you are not on an active run. " +
-                        "Route and distance data stay on your device (and in your optional cloud backup with other workout data). We do not sell location data."
+                        "The route map uses precise location only while the run is active and is not saved after you finish. " +
+                        "Run distance is saved with the workout on your device. If you use a verified account, that distance is included in the optional cloud backup with your other workout history. We do not sell location data."
                     )
 
                     LegalDocumentSubheading("Information we do not collect")
@@ -224,7 +225,7 @@ struct PrivacyPolicyScreen: View {
             LegalDocumentDivider()
             LegalDocumentTableRow(field: "workoutPlanJson", description: "Personalized workout plan")
             LegalDocumentDivider()
-            LegalDocumentTableRow(field: "workoutsJson", description: "Completed workout history")
+            LegalDocumentTableRow(field: "workoutsJson", description: "Completed workout history, including leg-run distance")
             LegalDocumentDivider()
             LegalDocumentTableRow(field: "levelInfoJson", description: "XP and level progress")
             LegalDocumentDivider()
